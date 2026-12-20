@@ -9,9 +9,9 @@ const up=http.createServer((q,r)=>{let b='';q.on('data',c=>b+=c);q.on('end',()=>
  if(mode=='notool'&&j.tools){r.writeHead(400);return r.end('{"error":"tool not enabled"}')}
  const sys=j.system||'';let out;
  if(j.max_tokens==1)out='pong';
- else if(sys.includes('محلل تحقق'))out=JSON.stringify({summary:'ملخص',claims:[{text:'ادعاء',status:'bogus',reason:'سبب',confidence:140,sources:['وكالة الأنباء السعودية']}]});
- else if(j.messages[0].content.includes('عاصمة فرنسا'))out='{"in_scope":false,"answer":""}';
- else out=JSON.stringify({in_scope:true,answer:'تتطلب الإعلانات عبر البث ترخيصًا من الجهة المنظمة.',used_doc_ids:[]});
+ else if(sys.includes('محلل تحقق'))out=JSON.stringify({summary:'ملخص',claims:[{text:'ادعاء مؤكد برابط',status:'confirmed',reason:'سبب',sources:['GCAM'],source_urls:['https://gcam.gov.sa/x','https://fake.example/invented']},{text:'ادعاء مؤكد بلا رابط',status:'confirmed',reason:'سبب',sources:['x'],source_urls:['https://fake.example/invented']},{text:'ادعاء bogus',status:'bogus',reason:'سبب'}]});
+ else if(j.messages[0].content.includes('عاصمة فرنسا'))out='<in_scope>false</in_scope><answer></answer>';
+ else out='سأبحث أولًا. <in_scope>true</in_scope>\n<answer>تتطلب الإعلانات عبر البث ترخيصًا من "الجهة" المنظمة.\nسطر ثانٍ.</answer>\n<used_doc_ids></used_doc_ids>';
  const content=[{type:'text',text:out}];
  if(j.tools)content.unshift({type:'web_search_tool_result',content:[{url:'https://gcam.gov.sa/x',title:'GCAM'},{url:'http://evil.example/x',title:'bad'}]});
  r.writeHead(200,{'content-type':'application/json'});r.end(JSON.stringify({content}))})});

@@ -75,8 +75,19 @@ async function claude(body, timeoutMs = 25000) {
   return r.json();
 }
 // نفس الطلب، وإن رفض الخادم أداة البحث (غير مفعّلة للمؤسسة مثلًا) نعيد المحاولة بدونها.
+// أدوات الخادم قد توقف الدور مؤقتًا (pause_turn)، فنكمل حتى مرتين بدل أن نعرض إجابة ناقصة.
+async function runWithContinue(body, timeoutMs) {
+  let data = await claude(body, timeoutMs), msgs = body.messages;
+  for (let i = 0; i < 2 && data.stop_reason === 'pause_turn'; i++) {
+    msgs = msgs.concat([{ role: 'assistant', content: data.content }]);
+    const next = await claude({ ...body, messages: msgs }, timeoutMs);
+    next.content = (data.content || []).concat(next.content || []);
+    data = next;
+  }
+  return data;
+}
 async function claudeWithSearch(body, timeoutMs) {
-  try { return { data: await claude(body, timeoutMs), searched: !!body.tools }; }
+  try { return { data: await runWithContinue(body, timeoutMs), searched: !!body.tools }; }
   catch (e) {
     if (body.tools && e instanceof ApiError && e.code === 'bad_upstream_request') {
       const { tools, ...rest } = body;
@@ -93,19 +104,40 @@ function parseJson(s) {
   if (i < 0 || j <= i) return null;
   try { return JSON.parse(s.slice(i, j + 1)); } catch (_) { return null; }
 }
+const isOfficial = u => { try { const h = new URL(u).hostname.toLowerCase();
+  return h.endsWith('.gov.sa') || OFFICIAL_DOMAINS().some(d => h === d || h.endsWith('.' + d)); } catch (_) { return false; } };
+const normUrl = u => String(u || '').trim().replace(/#.*$/, '').replace(/\/$/, '');
+// كل الروابط التي أعادها البحث فعلًا (https فقط، بلا تكرار)
 function webSources(d, max = 8) {
   const seen = new Set(), out = [];
   for (const b of d.content || []) {
     if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) {
       for (const r of b.content) {
-        if (r.url && /^https:\/\//.test(r.url) && !seen.has(r.url) && out.length < max) {
-          seen.add(r.url); out.push({ title: r.title || r.url, url: r.url });
+        const k = normUrl(r.url);
+        if (r.url && /^https:\/\//.test(r.url) && !seen.has(k) && out.length < max) {
+          seen.add(k); out.push({ title: r.title || r.url, url: r.url, official: isOfficial(r.url) });
         }
       }
     }
   }
   return out;
 }
+// الروابط التي استشهد بها النموذج فعلًا في نص إجابته (citations)، وهي أدق من قائمة نتائج البحث كلها
+function citedSources(d, max = 5) {
+  const seen = new Set(), out = [];
+  for (const b of d.content || []) {
+    if (b.type !== 'text' || !Array.isArray(b.citations)) continue;
+    for (const c of b.citations) {
+      const k = normUrl(c.url);
+      if (c.url && /^https:\/\//.test(c.url) && !seen.has(k) && out.length < max) {
+        seen.add(k); out.push({ title: c.title || c.url, url: c.url, official: isOfficial(c.url) });
+      }
+    }
+  }
+  return out;
+}
+// تشخيص بنيوي لا يتضمن أي نص من المستخدم أو النموذج
+const diag = d => ({ stop: d.stop_reason, blocks: (d.content || []).map(b => b.type).join(','), textLen: textOf(d).length });
 async function readBody(req, field, max) {
   let b = req.body;
   if (typeof b === 'string') { try { b = JSON.parse(b); } catch (_) { b = {}; } }
@@ -137,4 +169,4 @@ function retrieve(q, k = 3) {
 }
 
 module.exports = { MODEL_FAST, MODEL_VERIFY, OFFICIAL_DOMAINS, cors, limited, ApiError, fail, claude, claudeWithSearch,
-  textOf, parseJson, webSources, readBody, loadKb, retrieve };
+  textOf, parseJson, webSources, citedSources, isOfficial, normUrl, diag, readBody, loadKb, retrieve };
