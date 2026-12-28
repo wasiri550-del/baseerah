@@ -35,7 +35,7 @@ module.exports = async (req, res) => {
     if (process.env.ASK_WEB_SEARCH !== 'off') {
       body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3, allowed_domains: L.OFFICIAL_DOMAINS() }];
     }
-    const { data, searched } = await L.claudeWithSearch(body, 40000);
+    const { data, searched } = await L.claudeWithSearch(body, 55000);
     const j = parseOut(L.textOf(data));
     if (!j || typeof j.in_scope !== 'boolean') throw new L.ApiError('bad_model_output', 502, JSON.stringify(L.diag(data)));
     if (!j.in_scope || !String(j.answer || '').trim()) return res.json({ in_scope: false });

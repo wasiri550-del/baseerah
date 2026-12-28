@@ -50,7 +50,7 @@ function fail(res, e) {
 }
 
 // ---------- الاتصال بـ Claude API ----------
-async function claude(body, timeoutMs = 25000) {
+async function claude(body, timeoutMs = 45000, attempt = 0) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key || /ضع_المفتاح|your_key|^sk-ant-xxx/i.test(key)) throw new ApiError('not_configured', 503, 'ANTHROPIC_API_KEY missing');
   const ctl = new AbortController();
@@ -67,8 +67,14 @@ async function claude(body, timeoutMs = 25000) {
   } finally { clearTimeout(timer); }
   if (!r.ok) {
     let detail = ''; try { detail = (await r.text()).slice(0, 400); } catch (_) {}
+    // ازدحام مؤقت عند المزوّد: نعيد المحاولة مرة واحدة بعد ثانيتين.
+    if ((r.status === 429 || r.status === 529 || r.status === 503) && attempt < 1) {
+      await new Promise(res => setTimeout(res, 2000));
+      return claude(body, timeoutMs, attempt + 1);
+    }
     if (r.status === 401 || r.status === 403) throw new ApiError('server_misconfigured', 502, 'upstream ' + r.status + ' ' + detail);
     if (r.status === 429) throw new ApiError('upstream_rate_limited', 503, detail);
+    if (r.status === 400 && /credit balance|billing/i.test(detail)) throw new ApiError('credit_exhausted', 503, detail);
     if (r.status === 400) throw new ApiError('bad_upstream_request', 502, detail);
     throw new ApiError('upstream_unavailable', 502, 'upstream ' + r.status + ' ' + detail);
   }
